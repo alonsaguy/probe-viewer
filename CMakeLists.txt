@@ -8,7 +8,9 @@ if (NOT DEFINED GUI_BASE_DIR)
 endif()
 
 get_filename_component(PROJECT_FOLDER ${CMAKE_CURRENT_SOURCE_DIR} ABSOLUTE)
-get_filename_component(PLUGIN_NAME ${PROJECT_FOLDER} NAME)
+# A fixed name, whatever the folder is called: the library is probe-localizer.dll/.so/.bundle, so
+# it never replaces the standard Probe Viewer's probe-viewer library and both can be installed.
+set(PLUGIN_NAME probe-localizer)
 
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architecture for Mac OS X" FORCE)
 

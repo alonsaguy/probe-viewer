@@ -32,7 +32,7 @@ using namespace ProbeViewer;
 extern "C" EXPORT void getLibInfo (Plugin::LibraryInfo* info)
 {
     info->apiVersion = PLUGIN_API_VER;
-    info->name = "Probe Viewer";
+    info->name = "Probe Localizer";
     info->libVersion = "1.0.0";
     info->numPlugins = NUM_PLUGINS;
 }
@@ -43,7 +43,7 @@ extern "C" EXPORT int getPluginInfo (int index, Plugin::PluginInfo* info)
     {
         case 0:
             info->type = Plugin::PROCESSOR;
-            info->processor.name = "Probe Viewer";
+            info->processor.name = "Probe Localizer";
             info->processor.type = Plugin::Processor::SINK;
             info->processor.creator = &(Plugin::createProcessor<ProbeViewer::ProbeViewerNode>);
             break;

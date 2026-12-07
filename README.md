@@ -1,4 +1,6 @@
-# Probe Viewer
+# Probe Localizer
+
+Probe Localizer is a fork of the Open Ephys [Probe Viewer](https://github.com/open-ephys-plugins/probe-viewer) that adds real-time probe localization (see [below](#real-time-probe-localization-experimental)). It is a separate plugin, named **Probe Localizer** in the GUI and built as `probe-localizer.dll` (`.so`, `.bundle`), so it can be installed next to the standard Probe Viewer without replacing it.
 
 ![probe-viewer-editor](https://open-ephys.github.io/gui-docs/_images/probeviewer-01.png)
 
@@ -6,7 +8,9 @@ Visualizes the signal from a high-channel-count linear probe as a heatmap (**tim
 
 ## Installation
 
-This plugin can be added via the Open Ephys GUI Plugin Installer. To access the Plugin Installer, press **ctrl-P** or **⌘P** from inside the GUI. Once the installer is loaded, browse to the "Probe Viewer" plugin and click "Install."
+Probe Localizer is not in the Open Ephys GUI Plugin Installer: build it from source (see [Building from source](#building-from-source)). The standard Probe Viewer can still be installed with the Plugin Installer (**ctrl-P** or **⌘P** in the GUI).
+
+**Updating from an earlier build of this fork**, which was still called Probe Viewer: delete the `probe-viewer` library that it installed (`probe-viewer.dll` and `probe-viewer.pdb` in the GUI's `plugins` folder on Windows; `probe-viewer.so` on Linux; `probe-viewer.bundle` on macOS), then install Probe Localizer. If the standard Probe Viewer was installed with the Plugin Installer and was overwritten by that build, reinstall it from the Plugin Installer. In saved signal chains, replace the old node with a Probe Localizer node.
 
 ## Usage
 
@@ -85,7 +89,7 @@ Code
 │   ├── Source
 │   └── ...
 ├── OEPlugins
-│   └── probe-viewer
+│   └── probe-viewer   (this repository; any folder name works)
 │       ├── Build
 │       ├── Source
 │       └── ...
@@ -101,9 +105,9 @@ From the `Build` directory, enter:
 cmake -G "Visual Studio 17 2022" -A x64 ..
 ```
 
-Next, launch Visual Studio and open the `OE_PLUGIN_probe-viewer.sln` file that was just created. Select the appropriate configuration (Debug/Release) and build the solution.
+Next, launch Visual Studio and open the `OE_PLUGIN_probe-localizer.sln` file that was just created. Select the appropriate configuration (Debug/Release) and build the solution.
 
-Selecting the `INSTALL` project and manually building it will copy the `.dll` and any other required files into the GUI's `plugins` directory. The next time you launch the GUI from Visual Studio, the Probe Viewer plugin should be available.
+Selecting the `INSTALL` project and manually building it will copy the `.dll` and any other required files into the GUI's `plugins` directory. The next time you launch the GUI from Visual Studio, the Probe Localizer plugin should be available.
 
 
 ### Linux
@@ -119,7 +123,7 @@ make -j
 make install
 ```
 
-This will build the plugin and copy the `.so` file into the GUI's `plugins` directory. The next time you launch the compiled version of the GUI, the Probe Viewer plugin should be available.
+This will build the plugin and copy the `.so` file into the GUI's `plugins` directory. The next time you launch the compiled version of the GUI, the Probe Localizer plugin should be available.
 
 
 ### macOS
@@ -132,6 +136,6 @@ From the `Build` directory, enter:
 cmake -G "Xcode" ..
 ```
 
-Next, launch Xcode and open the `probe-viewer.xcodeproj` file that now lives in the “Build” directory.
+Next, launch Xcode and open the `OE_PLUGIN_probe-localizer.xcodeproj` file that now lives in the “Build” directory.
 
-Running the `ALL_BUILD` scheme will compile the plugin; running the `INSTALL` scheme will install the `.bundle` file to `/Users/<username>/Library/Application Support/open-ephys/plugins-api`. The Probe Viewer plugin should be available the next time you launch the GUI from Xcode.
+Running the `ALL_BUILD` scheme will compile the plugin; running the `INSTALL` scheme will install the `.bundle` file to `/Users/<username>/Library/Application Support/open-ephys/plugins-api`. The Probe Localizer plugin should be available the next time you launch the GUI from Xcode.

@@ -32,7 +32,7 @@
 using namespace ProbeViewer;
 
 ProbeViewerEditor::ProbeViewerEditor (GenericProcessor* parentNode)
-    : VisualizerEditor (parentNode, "ProbeViewer"),
+    : VisualizerEditor (parentNode, "Probe Localizer"),
       hasNoInputs (true)
 {
     probeViewerProcessor = (ProbeViewerNode*) parentNode;
@@ -174,7 +174,7 @@ void ProbeViewerEditor::timerCallback()
 
     if (electrodeInds.isEmpty())
     {
-        DBG ("Probe Viewer localization result contained no valid physical electrode assignments.");
+        DBG ("Probe Localizer: localization result contained no valid physical electrode assignments.");
         return;
     }
 
@@ -196,5 +196,5 @@ void ProbeViewerEditor::timerCallback()
         setLocalizationConfidence (streamKey, electrodeInds, confidenceValues);
     }
 
-    DBG ("Probe Viewer localization UI updated: regions, confidence and Localization tab.");
+    DBG ("Probe Localizer: localization UI updated: regions, confidence and Localization tab.");
 }

@@ -268,7 +268,7 @@ bool discoverBandPair (
 
 
 ProbeViewerNode::ProbeViewerNode()
-    : GenericProcessor ("Probe Viewer")
+    : GenericProcessor ("Probe Localizer")
 {
     streamToDraw = String();
     localizationWorker = std::make_unique<Localization::LocalizationWorker>();
@@ -452,7 +452,7 @@ String ProbeViewerNode::handleConfigMessage (const String& msg)
     // ProbeA;0-69,PT,FF909F;70-97,PVT,FF909F;98-161,-,000000;162-173,-,000000,174-185,SF,90CBED;...
 
     //LOGD(msg);
-    LOGD ("Probe Viewer ", getNodeId(), " received message of length ", msg.length());
+    LOGD ("Probe Localizer ", getNodeId(), " received message of length ", msg.length());
 
     int firstSemicolon = msg.indexOf (";");
     String probeName;
@@ -594,14 +594,14 @@ void ProbeViewerNode::requestLocalization()
     if (streamToDraw.isEmpty() || localizationWorker == nullptr
         || ! localizationWorker->canAcceptJob())
     {
-        LOGD ("Probe Viewer localization request ignored: no stream or worker busy.");
+        LOGD ("Probe Localizer: localization request ignored: no stream or worker busy.");
         return;
     }
 
     auto* selected = getDataStream (streamToDraw);
     if (selected == nullptr)
     {
-        LOGD ("Probe Viewer localization request ignored: selected stream is unavailable.");
+        LOGD ("Probe Localizer: localization request ignored: selected stream is unavailable.");
         return;
     }
 
@@ -611,7 +611,7 @@ void ProbeViewerNode::requestLocalization()
     String failureReason;
     if (! discoverBandPair (selected, streams, ap, lf, failureReason))
     {
-        LOGD ("Probe Viewer localization could not identify AP/LF streams: ", failureReason);
+        LOGD ("Probe Localizer: localization could not identify AP/LF streams: ", failureReason);
         for (auto* stream : streams)
         {
             const auto deviceName = stream->hasDevice() && stream->device != nullptr
@@ -631,7 +631,7 @@ void ProbeViewerNode::requestLocalization()
     const int pairedChannels = juce::jmin (ap.channels, lf.channels);
     if (pairedChannels <= 0)
     {
-        LOGD ("Probe Viewer localization rejected streams with no shared channels.");
+        LOGD ("Probe Localizer: localization rejected streams with no shared channels.");
         return;
     }
 
@@ -653,7 +653,7 @@ void ProbeViewerNode::requestLocalization()
     constexpr double maxInMemoryBytes = 2.0 * 1024.0 * 1024.0 * 1024.0;
     if (estimatedBytes > maxInMemoryBytes)
     {
-        LOGD ("Probe Viewer localization window would require ",
+        LOGD ("Probe Localizer: localization window would require ",
               estimatedBytes / (1024.0 * 1024.0),
               " MiB. Reduce the window or use chunked accumulation.");
         return;
@@ -667,7 +667,7 @@ void ProbeViewerNode::requestLocalization()
         lfSeconds,
         windowCount);
 
-    LOGD ("Probe Viewer localization armed. Probe=", probe.displayName,
+    LOGD ("Probe Localizer: localization armed. Probe=", probe.displayName,
           " id=", probe.id,
           "; AP key=", ap.key, " rate=", ap.sampleRate,
           "; LF key=", lf.key, " rate=", lf.sampleRate,
