@@ -26,8 +26,14 @@ LocalizationPanel::LocalizationPanel (ProbeViewerNode& n) : node (n)
         addAndMakeVisible (l);
     }
     status.setJustificationType (juce::Justification::topLeft);
-    localize.setTooltip ("Localize the probe continuously: a 5 s AP + LF snippet whenever the last one is done");
-    reset.setTooltip ("Forget the snippets and the result");
+    localize.setTooltip ("Localize the probe continuously from now on (click once the probe is at its final depth): "
+                         "a 5 s AP + LF snippet whenever the last one is done");
+    reset.setTooltip ("Forget the snippets and the result (e.g. after moving the probe); the next Localize starts a new session folder");
+    status.setTooltip ("fit: how far the recorded features are from the atlas model's predictions at the estimated position "
+                       "(mean squared whitened residual per feature, no plan prior; lower is better), with its 10-90% range "
+                       "on held-out IBL insertions. accuracy: expected share of the channels in the right region (the mean "
+                       "of the channel confidences, calibrated on held-out IBL insertions). Every update is saved in "
+                       "<recording directory>/Probe Localizer.");
     planButton.setTooltip ("Planned trajectory: an ephysatlas-plan/1 JSON file (ephysatlas.realtime.plan), a Pinpoint v5 "
                            "experiment file, a Pinpoint text export or an xyz track");
     bundleButton.setTooltip ("Localizer bundle directory (ibleatools scripts/export_localizer_bundle.py)");

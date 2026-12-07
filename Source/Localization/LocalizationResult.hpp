@@ -15,7 +15,8 @@ struct ChannelLocalization
     int regionId = 0;           // Allen id
     juce::String acronym { "OUT" };
     juce::Colour colour { juce::Colours::darkgrey };
-    float confidence = 0.0f;    // 1 for channels with a signal, 0 otherwise
+    float confidence = 0.0f;    // P(region correct) at the displayed level (calibrated on held-out IBL
+                                // insertions); 0 for channels without a signal
     CcfPoint ccf;
 };
 
@@ -60,6 +61,14 @@ struct LocalizationResult
     double objectiveScore = 0.0;
     int localizationFeatureCount = 0;
     int snippetCount = 0;              // snippets used by this update
+
+    // Quality of the estimate: the feature fit (no plan prior; Realtime::LocalizationOutput::fit) at
+    // the estimate and at the plan, with its 10th-90th percentile on held-out IBL insertions; and the
+    // expected share of the channels in the right region (displayed level, and both levels).
+    double featureFit = 0.0, planFeatureFit = 0.0, fitReferenceLow = 0.0, fitReferenceHigh = 0.0;
+    double expectedAccuracy = 0.0, expectedAccuracyCosmos = 0.0, expectedAccuracyBeryl = 0.0;
+    juce::String regionLevel { "Beryl" };
+    juce::String exportDirectory;      // where this update was saved (empty if it was not)
 
     CcfPoint entry;
     CcfPoint tip;

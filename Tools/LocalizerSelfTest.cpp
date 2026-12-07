@@ -1,7 +1,11 @@
 // Self-test of the C++ ephys-only localizer against the Python implementation, using the
 // self-test written into a localizer bundle by ephysatlas.realtime.bundle.export_localizer_bundle.
 //
-// Usage: probe-viewer-localizer-selftest <bundle directory>
+// Usage: probe-viewer-localizer-selftest <bundle directory> [--dump-confidence <out.csv>]
+//
+// It also checks the feature fit and the channel confidence at the Python result: the fit against
+// the likelihood, and both against result_bin_fit / result_region_agreement when the bundle's
+// self-test has them; --dump-confidence writes them (bins, then channels) to compare with Python.
 //
 // With --plan, it instead reads a plan file as the plugin does and prints the Beryl regions of
 // its planned channels, top of the probe first (and their positions with --csv):
@@ -91,6 +95,10 @@ int main (int argc, char** argv)
         return 2;
     }
     const std::string dir = argv[1];
+    std::string dumpPath;
+    for (int i = 2; i + 1 < argc; ++i)
+        if (std::string (argv[i]) == "--dump-confidence")
+            dumpPath = argv[i + 1];
     LocalizerBundle bundle;
     std::string error;
     if (! bundle.load (dir, error))
@@ -272,6 +280,70 @@ int main (int argc, char** argv)
             }
             std::printf ("  [INFO] full search: %.3f s, score %.4f (Python %.4f), mean distance to the Python result %.0f um\n",
                          out.seconds, out.score, st["result_score"].num(), d / C * 1e6);
+            std::printf ("  [INFO] its feature fit %.3f (at the plan %.3f; held-out IBL 10-90%%: %.2f-%.2f), expected accuracy Cosmos %.3f, Beryl %.3f\n",
+                         out.fit, out.planFit, bundle.confidence.fitP10, bundle.confidence.fitP90,
+                         out.cosmosExpectedAccuracy, out.berylExpectedAccuracy);
+        }
+    }
+
+    // 7. Feature fit and channel confidence at the Python result.
+    {
+        std::vector<V3> traceUm;
+        for (const auto& p : toV3 (arr ("result_trace_xyz_m").as<double>()))
+            traceUm.push_back ({ -std::abs (p[0]) * 1e6, p[1] * 1e6, p[2] * 1e6 });
+        const auto fit = loc.binFit (traceUm, prep);
+        const auto comp = loc.components (traceUm, prep, ref);
+        double lik = 0.0;
+        for (double f : fit)
+            lik += 0.5 * (bundle.nu + bundle.F) * std::log1p (bundle.F * f / (bundle.nu - 2.0));
+        check ("feature fit vs likelihood sum (relative)", relErr (lik, comp.likSum), 1e-9);
+
+        LocalizationOutput o;
+        o.channelXyzM = toV3 (arr ("result_channel_xyz_m").as<double>());
+        o.valid = prep.valid;
+        for (const auto& p : o.channelXyzM)
+        {
+            o.cosmosRow.push_back (bundle.regionAt (p, false));
+            o.berylRow.push_back (bundle.regionAt (p, true));
+        }
+        loc.addConfidence (o);
+        if (st["files"].has ("result_bin_fit"))
+        {
+            const auto expected = arr ("result_bin_fit").as<double>();
+            double e = expected.size() == fit.size() ? 0.0 : 1e9;
+            for (size_t i = 0; e < 1e9 && i < expected.size(); ++i)
+                e = std::max (e, std::abs (expected[i] - fit[i]));
+            check ("feature fit of each bin", e, 1e-6);
+        }
+        if (st["files"].has ("result_region_agreement"))
+        {
+            const auto expected = arr ("result_region_agreement").as<double>(); // [C x 2]: Cosmos, Beryl
+            double e = expected.size() == 2 * static_cast<size_t> (C) ? 0.0 : 1e9;
+            for (int c = 0; e < 1e9 && c < C; ++c)
+                e = std::max ({ e, std::abs (expected[2 * static_cast<size_t> (c)] - o.cosmosAgreement[static_cast<size_t> (c)]),
+                                std::abs (expected[2 * static_cast<size_t> (c) + 1] - o.berylAgreement[static_cast<size_t> (c)]) });
+            check ("region agreement of each channel", e, 1.0 / 128.0 + 1e-9);
+        }
+        std::vector<double> sorted (fit);
+        std::sort (sorted.begin(), sorted.end());
+        const size_t nb = sorted.size();
+        const double fitMedian = nb == 0 ? 0.0 : (nb % 2 ? sorted[nb / 2] : 0.5 * (sorted[nb / 2 - 1] + sorted[nb / 2]));
+        std::printf ("  [INFO] at the Python result: feature fit %.4f (median of %zu bins), expected accuracy Cosmos %.3f, Beryl %.3f (%s calibration)\n",
+                     fitMedian, nb, o.cosmosExpectedAccuracy, o.berylExpectedAccuracy, bundle.confidence.fromBundle ? "bundle" : "built-in");
+        if (! dumpPath.empty())
+        {
+            std::ofstream csv (dumpPath);
+            csv.precision (10);
+            csv << "kind,index,fit,cosmos_agreement,beryl_agreement,cosmos_confidence,beryl_confidence\n";
+            for (size_t i = 0; i < fit.size(); ++i)
+                csv << "bin," << i << "," << fit[i] << ",,,,\n";
+            for (int c = 0; c < C; ++c)
+            {
+                const auto k = static_cast<size_t> (c);
+                csv << "channel," << c << ",," << o.cosmosAgreement[k] << "," << o.berylAgreement[k] << ","
+                    << o.cosmosConfidence[k] << "," << o.berylConfidence[k] << "\n";
+            }
+            std::printf ("  [INFO] wrote %s\n", dumpPath.c_str());
         }
     }
     std::printf (failures ? "SELF-TEST FAILED (%d checks)\n" : "SELF-TEST PASSED\n", failures);

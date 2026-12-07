@@ -1,4 +1,5 @@
 #include "LocalizationWorker.hpp"
+#include "LocalizationExport.hpp"
 #include "Realtime/Threads.hpp"
 
 #include <algorithm>
@@ -275,7 +276,7 @@ LocalizationResult LocalizationWorker::runRealtime (LocalizationInput& input, co
             ch.acronym = juce::String (region.acronym);
             ch.colour = juce::Colour (region.rgb[0], region.rgb[1], region.rgb[2]);
         }
-        ch.confidence = out.valid[static_cast<size_t> (r)] ? 1.0f : 0.0f;
+        ch.confidence = static_cast<float> ((beryl ? out.berylConfidence : out.cosmosConfidence)[static_cast<size_t> (r)]);
         ch.ccf = ccfPoint (xyzUm[static_cast<size_t> (r)]);
         result.channels.push_back (ch);
     }
@@ -293,14 +294,45 @@ LocalizationResult LocalizationWorker::runRealtime (LocalizationInput& input, co
         result.secondarySlice = tiltedSlice (*bundle, xyzUm.front(), xyzUm.back(), 1, beryl);
     }
     result.objectiveScore = out.score;
+    result.featureFit = out.fit;
+    result.planFeatureFit = out.planFit;
+    result.fitReferenceLow = bundle->confidence.fitP10;
+    result.fitReferenceHigh = bundle->confidence.fitP90;
+    result.expectedAccuracyCosmos = out.cosmosExpectedAccuracy;
+    result.expectedAccuracyBeryl = out.berylExpectedAccuracy;
+    result.expectedAccuracy = beryl ? out.berylExpectedAccuracy : out.cosmosExpectedAccuracy;
+    result.regionLevel = beryl ? "Beryl" : "Cosmos";
     result.localizationFeatureCount = bundle->F;
     result.initializationSource = juce::File (planFile).getFileName() + " (" + planSource + ") | " + juce::String (update.nSnippets)
-                                + " snippets | score " + juce::String (out.score, 3);
+                                + " snippets";
     result.initializationFilePath = planFile;
     result.valid = true;
     const double seconds = juce::Time::getMillisecondCounterHiRes() * 1e-3 - result.createdTimeSeconds;
-    result.status = "Snippet " + juce::String (update.nSnippets) + " localized in " + juce::String (seconds, 1)
-                  + " s (score " + juce::String (out.score, 3) + ")";
+
+    // Save the estimate: a folder per localization session, started by its first snippet.
+    if (update.nSnippets <= 1 || sessionDirectory == juce::File())
+    {
+        const juce::File parent = config.realtime.outputDirectory.isNotEmpty()
+                                    ? juce::File (config.realtime.outputDirectory)
+                                    : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Probe Localizer");
+        const auto probeName = input.probe.displayName.isNotEmpty() ? input.probe.displayName : input.probeName;
+        sessionDirectory = parent.getNonexistentChildFile (
+            juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + (probeName.isNotEmpty() ? "_" + juce::File::createLegalFileName (probeName) : juce::String()),
+            {}, false);
+    }
+    juce::String saveError;
+    if (saveLocalization (sessionDirectory, { result, out, *bundle, bundleDirectory, planFile, planProbe, planSource, seconds }, saveError))
+        result.exportDirectory = sessionDirectory.getFullPathName();
+
+    // Status (two lines in the editor): the update, then the feature fit against its range on
+    // held-out IBL insertions and the expected share of the channels in the right region.
+    result.status = "Snippet " + juce::String (update.nSnippets) + " localized in " + juce::String (seconds, 1) + " s"
+                  + (saveError.isEmpty() ? juce::String() : " (not saved)")
+                  + "\nfit " + juce::String (out.fit, 2) + " (IBL " + juce::String (result.fitReferenceLow, 2) + "-"
+                  + juce::String (result.fitReferenceHigh, 2) + "), " + result.regionLevel + " accuracy ~"
+                  + juce::String (juce::roundToInt (100.0 * result.expectedAccuracy)) + "%";
+    if (saveError.isNotEmpty())
+        DBG ("Probe Localizer: " + saveError);
     return result;
 }
 
@@ -326,6 +358,7 @@ void LocalizationWorker::loop()
             {
                 if (realtime != nullptr)
                     realtime->reset();
+                sessionDirectory = juce::File();
                 resetPending = false;
             }
         }

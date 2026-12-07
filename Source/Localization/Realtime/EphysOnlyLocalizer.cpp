@@ -362,6 +362,27 @@ bool LocalizerBundle::load (const std::string& directory, std::string& error)
             regionRow[info.index] = regions.size();
             regions.push_back (info);
         }
+
+        // Channel confidence: the built-in calibration unless the bundle carries its own.
+        confidence = ChannelConfidenceModel();
+        if (m.has ("channel_confidence"))
+        {
+            const auto& cc = m["channel_confidence"];
+            confidence.sigmaUm = cc["sigma_um"].num();
+            confidence.nDirections = static_cast<int> (cc["n_dirs"].num());
+            confidence.radiusFactors.clear();
+            for (const auto& r : cc["radii_um"].items)
+                confidence.radiusFactors.push_back (r.num() / confidence.sigmaUm);
+            confidence.cosmosA = cc["calibration"]["cosmos"]["a"].num();
+            confidence.cosmosB = cc["calibration"]["cosmos"]["b"].num();
+            confidence.berylA = cc["calibration"]["beryl"]["a"].num();
+            confidence.berylB = cc["calibration"]["beryl"]["b"].num();
+            confidence.fitP10 = cc["fit_reference"]["p10"].num();
+            confidence.fitP50 = cc["fit_reference"]["p50"].num();
+            confidence.fitP90 = cc["fit_reference"]["p90"].num();
+            confidence.calibrationInsertions = cc.has ("n_insertions") ? static_cast<int> (cc["n_insertions"].num()) : 0;
+            confidence.fromBundle = true;
+        }
         return true;
     }
     catch (const std::exception& e)
@@ -385,6 +406,34 @@ int LocalizerBundle::regionAt (const V3& xyzM, bool beryl) const
     const int region = static_cast<int> ((beryl ? labelsBeryl : labelsCosmos)[flat]);
     const auto it = regionRow.find (region);
     return it == regionRow.end() ? -1 : static_cast<int> (it->second);
+}
+
+double LocalizerBundle::regionAgreement (const V3& xyzM, bool beryl) const
+{
+    const int own = regionAt (xyzM, beryl);
+    if (own < 0 || confidence.radiusFactors.empty() || confidence.nDirections <= 0)
+        return 0.0;
+    const double golden = kPi * (3.0 - std::sqrt (5.0));
+    const int nDir = confidence.nDirections;
+    const int n = static_cast<int> (confidence.radiusFactors.size()) * nDir;
+    int same = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        const double r = confidence.sigmaUm * confidence.radiusFactors[static_cast<size_t> (k / nDir)];
+        const double z = 1.0 - (2.0 * (k % nDir) + 1.0) / nDir;
+        const double rho = std::sqrt (std::max (0.0, 1.0 - z * z));
+        const double phi = golden * k;
+        const V3 p { xyzM[0] + r * rho * std::cos (phi) * 1e-6, xyzM[1] + r * rho * std::sin (phi) * 1e-6, xyzM[2] + r * z * 1e-6 };
+        same += regionAt (p, beryl) == own ? 1 : 0;
+    }
+    return static_cast<double> (same) / n;
+}
+
+double LocalizerBundle::regionConfidence (double agreement, bool beryl) const
+{
+    const double a = beryl ? confidence.berylA : confidence.cosmosA;
+    const double slope = beryl ? confidence.berylB : confidence.cosmosB;
+    return 1.0 / (1.0 + std::exp (-(a + slope * agreement)));
 }
 
 int LocalizerBundle::nearestVoxel (const V3& pUm, double& distUm) const
@@ -676,34 +725,85 @@ double EphysOnlyLocalizer::priorCost (const std::vector<V3>& tr, const PriorRef&
     return cost;
 }
 
+double EphysOnlyLocalizer::squaredResidual (const V3& pUm, const double* wxRow, std::vector<double>& g, double& dnnUm) const
+{
+    const int F = b.F;
+    std::array<int, 8> ids {};
+    std::array<double, 8> w {};
+    dnnUm = kInf;
+    b.locate (pUm, ids, w, dnnUm);
+    std::fill (g.begin(), g.end(), 0.0);
+    for (int k = 0; k < 8; ++k)
+        if (w[static_cast<size_t> (k)] != 0.0)
+        {
+            const double* row = &b.wg[static_cast<size_t> (ids[static_cast<size_t> (k)]) * static_cast<size_t> (F)];
+            for (int f = 0; f < F; ++f)
+                g[static_cast<size_t> (f)] += w[static_cast<size_t> (k)] * row[f];
+        }
+    double m = 0.0;
+    for (int f = 0; f < F; ++f)
+    {
+        const double e = wxRow[f] - g[static_cast<size_t> (f)];
+        m += e * e;
+    }
+    return m;
+}
+
+std::vector<double> EphysOnlyLocalizer::binFit (const std::vector<V3>& traceUm, const Prepared& prep) const
+{
+    const int F = b.F;
+    std::vector<double> g (static_cast<size_t> (F)), fit;
+    for (size_t bi = 0; bi < traceUm.size(); ++bi)
+    {
+        double dnn = kInf;
+        fit.push_back (squaredResidual (traceUm[bi], &prep.wx[bi * static_cast<size_t> (F)], g, dnn) / F);
+    }
+    return fit;
+}
+
+void EphysOnlyLocalizer::addConfidence (LocalizationOutput& out) const
+{
+    const size_t C = out.channelXyzM.size();
+    double sum[2] = { 0.0, 0.0 };
+    int n[2] = { 0, 0 };
+    for (int level = 0; level < 2; ++level)
+    {
+        const bool beryl = level == 1;
+        auto& agreement = beryl ? out.berylAgreement : out.cosmosAgreement;
+        auto& confidence = beryl ? out.berylConfidence : out.cosmosConfidence;
+        const auto& rows = beryl ? out.berylRow : out.cosmosRow;
+        agreement.assign (C, 0.0);
+        confidence.assign (C, 0.0);
+        for (size_t c = 0; c < C; ++c)
+        {
+            agreement[c] = b.regionAgreement (out.channelXyzM[c], beryl);
+            if (c >= out.valid.size() || ! out.valid[c])
+                continue;
+            confidence[c] = b.regionConfidence (agreement[c], beryl);
+            const int row = c < rows.size() ? rows[c] : -1;
+            if (row >= 0 && b.regions[static_cast<size_t> (row)].id != 0)
+            {
+                sum[level] += confidence[c];
+                ++n[level];
+            }
+        }
+    }
+    out.cosmosExpectedAccuracy = n[0] > 0 ? sum[0] / n[0] : 0.0;
+    out.berylExpectedAccuracy = n[1] > 0 ? sum[1] / n[1] : 0.0;
+}
+
 EphysOnlyLocalizer::Components EphysOnlyLocalizer::components (const std::vector<V3>& traceUm, const Prepared& prep, const PriorRef& ref) const
 {
     Components c;
     const int F = b.F;
     bool finite = true;
-    std::array<int, 8> ids {};
-    std::array<double, 8> w {};
     std::vector<double> g (static_cast<size_t> (F));
     for (size_t bi = 0; bi < traceUm.size(); ++bi)
     {
         if (! finite3 (traceUm[bi]))
             finite = false;
         double dnn = kInf;
-        b.locate (traceUm[bi], ids, w, dnn);
-        std::fill (g.begin(), g.end(), 0.0);
-        for (int k = 0; k < 8; ++k)
-            if (w[static_cast<size_t> (k)] != 0.0)
-            {
-                const double* row = &b.wg[static_cast<size_t> (ids[static_cast<size_t> (k)]) * static_cast<size_t> (F)];
-                for (int f = 0; f < F; ++f)
-                    g[static_cast<size_t> (f)] += w[static_cast<size_t> (k)] * row[f];
-            }
-        double m = 0.0;
-        for (int f = 0; f < F; ++f)
-        {
-            const double e = prep.wx[bi * static_cast<size_t> (F) + static_cast<size_t> (f)] - g[static_cast<size_t> (f)];
-            m += e * e;
-        }
+        const double m = squaredResidual (traceUm[bi], &prep.wx[bi * static_cast<size_t> (F)], g, dnn);
         c.likSum += 0.5 * (b.nu + F) * std::log1p (m / (b.nu - 2.0));
         const double out = std::isfinite (dnn) ? std::pow (std::max (0.0, dnn - b.score.outFreeUm) / b.score.outScaleUm, 2.0) : 1e6;
         c.outside += b.score.lambdaOut * out;
@@ -1039,6 +1139,17 @@ LocalizationOutput EphysOnlyLocalizer::localize (const std::vector<double>& feat
             out.cosmosRow.push_back (b.regionAt (p, false));
             out.berylRow.push_back (b.regionAt (p, true));
         }
+        auto finiteMedian = [] (const std::vector<double>& v) {
+            std::vector<double> f;
+            for (double x : v)
+                if (std::isfinite (x))
+                    f.push_back (x);
+            return median (f);
+        };
+        out.binFit = binFit (bestTrace, prep);
+        out.fit = finiteMedian (out.binFit);
+        out.planFit = finiteMedian (binFit (seedTrace, prep));
+        addConfidence (out);
         out.score = bestOverall;
         out.rawScore = bestOverall / cP;
         out.cP = cP;

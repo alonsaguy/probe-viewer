@@ -99,8 +99,21 @@ void LocalizationSliceView::paint (juce::Graphics& g)
     g.drawText (title, 14, 7, getWidth() - 28, 22,
         juce::Justification::centredLeft);
 
+    // Quality of the estimate, and where it is saved.
+    const auto& r = *referenceResult;
+    juce::String quality = "Feature fit " + juce::String (r.featureFit, 2) + " (at the plan " + juce::String (r.planFeatureFit, 2)
+                         + "; held-out IBL insertions " + juce::String (r.fitReferenceLow, 2) + "-" + juce::String (r.fitReferenceHigh, 2)
+                         + ", lower is better)  |  expected share of channels in the right region: " + r.regionLevel + " "
+                         + juce::String (juce::roundToInt (100.0 * r.expectedAccuracy)) + "%";
+    if (r.regionLevel != "Cosmos")
+        quality += ", Cosmos " + juce::String (juce::roundToInt (100.0 * r.expectedAccuracyCosmos)) + "%";
+    quality += r.exportDirectory.isNotEmpty() ? "  |  saved in " + r.exportDirectory : juce::String ("  |  not saved");
+    g.setColour (juce::Colours::white.withAlpha (0.85f));
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText (quality, 14, 29, getWidth() - 28, 18, juce::Justification::centredLeft);
+
     auto available = getLocalBounds().reduced (14).toFloat();
-    available.removeFromTop (28.0f);
+    available.removeFromTop (46.0f);
     available.removeFromBottom (22.0f);
 
     // One slice in a 2:1 box, or two slices side by side (tilted coronal and sagittal).

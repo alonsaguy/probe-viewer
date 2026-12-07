@@ -667,6 +667,11 @@ void ProbeViewerNode::requestLocalization()
         lfSeconds,
         windowCount);
 
+    // The estimates are saved next to the recordings (LocalizationExport): read here, on the
+    // message thread, from the GUI's recording settings.
+    localizationConfig.realtime.outputDirectory =
+        CoreServices::getRecordingParentDirectory().getChildFile ("Probe Localizer").getFullPathName();
+
     LOGD ("Probe Localizer: localization armed. Probe=", probe.displayName,
           " id=", probe.id,
           "; AP key=", ap.key, " rate=", ap.sampleRate,
@@ -712,12 +717,17 @@ String ProbeViewerNode::getLocalizationStatus() const
 {
     if (localizationWorker == nullptr)
         return "Unavailable";
-    String text = localizationWorker->getStatus();
+    // The worker's status (an update's status has two lines: the update, then its quality), with
+    // the snippet being collected added to its first line.
+    const String text = localizationWorker->getStatus();
+    String collecting;
     if (localizationAccumulator != nullptr && localizationAccumulator->isArmed())
-        text += "\nCollecting snippet " + String (localizationWorker->getSnippetCount() + 1);
+        collecting = "collecting snippet " + String (localizationWorker->getSnippetCount() + 1);
     else if (localizationAccumulator != nullptr && localizationAccumulator->isWindowReady())
-        text += "\nSnippet " + String (localizationWorker->getSnippetCount() + 1) + " waiting";
-    return text;
+        collecting = "snippet " + String (localizationWorker->getSnippetCount() + 1) + " waiting";
+    if (collecting.isEmpty())
+        return text;
+    return text.upToFirstOccurrenceOf ("\n", false, false) + "; " + collecting + text.fromFirstOccurrenceOf ("\n", true, false);
 }
 
 const float ProbeViewerNode::bufferLengthSeconds = 10.0f;

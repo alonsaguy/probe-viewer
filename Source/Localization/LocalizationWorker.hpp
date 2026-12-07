@@ -48,5 +48,7 @@ private:
     std::unique_ptr<Realtime::RealtimeEngine> realtime;
     juce::String bundleDirectory, planFile, planProbe, planSource;
     std::vector<Realtime::V3> plan;
+    // Folder of the current localization session (LocalizationExport), made at its first update.
+    juce::File sessionDirectory;
 };
 }

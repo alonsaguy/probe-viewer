@@ -77,6 +77,33 @@ struct RegionInfo
     std::array<uint8_t, 3> rgb { 200, 200, 200 };
 };
 
+// How much to trust each channel's region, and the reference range of the feature fit.
+//
+// A channel's region agreement is the share of 128 positions around its estimated position whose
+// region is the channel's region: 8 shells at the chi(3) quantiles (i + 0.5) / 8 of an isotropic
+// Gaussian of sigmaUm (radii = sigmaUm * radiusFactors) times 16 Fibonacci directions, offset k at
+// shell k / 16, direction z = 1 - (2 (k % 16) + 1) / 16, azimuth k * the golden angle. Its
+// confidence is P(region correct) = 1 / (1 + exp(-(a + b * agreement))), per region level.
+//
+// The defaults were fitted on the 195 held-out (test) IBL insertions of the 2026_W45 bundle's model,
+// localized with the same 27 features and compared with their histology (72,840 channels; ibleatools
+// results/realtime/fit_calibration/fit_confidence.py; cross-validated AUC 0.78 Cosmos, 0.71 Beryl).
+// fitP10/P50/P90: the feature fit (median over depth bins) of the same insertions at their
+// estimates. A bundle can replace them with a "channel_confidence" entry in its manifest (the
+// calibration.json written by that script).
+struct ChannelConfidenceModel
+{
+    double sigmaUm = 250.0;
+    std::vector<double> radiusFactors { 0.6428152464549811, 0.9764764643436342, 1.215476579590312, 1.431090542633225,
+                                        1.648056231843217,  1.887972745845468,  2.189572387941371, 2.7046745713034186 };
+    int nDirections = 16;
+    double cosmosA = -2.4405439438804435, cosmosB = 4.777211280502682;
+    double berylA = -2.381062762465125, berylB = 4.043585621367401;
+    double fitP10 = 0.48889440410923757, fitP50 = 0.7578719759986198, fitP90 = 1.2150300177235898;
+    int calibrationInsertions = 195;
+    bool fromBundle = false;
+};
+
 // Everything the localizer reads from a bundle directory.
 class LocalizerBundle
 {
@@ -110,8 +137,15 @@ public:
     std::vector<RegionInfo> regions;
     std::map<int, size_t> regionRow; // region index -> row of `regions`
 
+    ChannelConfidenceModel confidence;
+
     // Region table row (or -1) of the region at a position (m).
     int regionAt (const V3& xyzM, bool beryl) const;
+
+    // Share of the positions around xyzM (m) whose region is that at xyzM (ChannelConfidenceModel).
+    double regionAgreement (const V3& xyzM, bool beryl) const;
+    // P(region correct) for a region agreement.
+    double regionConfidence (double agreement, bool beryl) const;
 
     // Trilinear corners and weights of a point (Âµm); weights sum to 1. dnn: distance to the nearest
     // candidate voxel (inf for non-finite points).
@@ -136,6 +170,19 @@ struct LocalizationOutput
     std::vector<int> binOfChannel; // [C], -1 when in no bin
     std::vector<double> binCentersUm;
     std::vector<int> cosmosRow, berylRow; // [C] rows of LocalizerBundle::regions, -1 outside
+
+    // Feature fit of each depth bin at the estimate, |W (x_b - mu_r) - W G(p_b)|^2 / F: the mean
+    // squared whitened residual of the bin's features (no plan prior); fit and planFit, its median
+    // over bins at the estimate and at the planned trajectory. The bundle's
+    // ChannelConfidenceModel holds its range on held-out IBL insertions.
+    std::vector<double> binFit; // [B]
+    double fit = 0, planFit = 0;
+    // [C] region agreement and confidence (ChannelConfidenceModel), 0 for channels without signal.
+    std::vector<double> cosmosAgreement, berylAgreement, cosmosConfidence, berylConfidence;
+    // Mean confidence of the channels with a signal estimated in the brain: the expected share of
+    // them in the right region.
+    double cosmosExpectedAccuracy = 0, berylExpectedAccuracy = 0;
+
     double score = 0, rawScore = 0, cP = 1, madS = 0, T = 0, widen = 1, plannedScore = 0;
     double thetaDeg = 0, phiDeg = 0, lengthUm = 0, seconds = 0;
     int nBins = 0, bestRestart = 0;
@@ -178,6 +225,11 @@ public:
         double likSum = 0, outside = 0, likOverT = 0, prior = 0, raw = 0;
     };
     Components components (const std::vector<V3>& traceUm, const Prepared& prep, const PriorRef& ref) const;
+    // Feature fit of each depth bin on a trajectory (µm, left hemisphere): squared whitened
+    // residual / F (LocalizationOutput::binFit).
+    std::vector<double> binFit (const std::vector<V3>& traceUm, const Prepared& prep) const;
+    // Fills the region agreement, confidence and expected accuracy of a localization's channels.
+    void addConfidence (LocalizationOutput& out) const;
 
     std::vector<V3> tracePoints (TraceParams& params, const std::vector<double>& centersUm, bool zNegative) const;
     TraceParams plannedSeed (const std::vector<V3>& plannedM, bool& zNegative) const;
@@ -187,6 +239,8 @@ public:
 
 private:
     const LocalizerBundle& b;
+    // Squared whitened residual of one bin at a position (µm), and its distance to the lattice.
+    double squaredResidual (const V3& pUm, const double* wxRow, std::vector<double>& g, double& dnnUm) const;
     double priorCost (const std::vector<V3>& traceUm, const PriorRef& ref) const;
 };
 } // namespace ProbeViewer::Localization::Realtime

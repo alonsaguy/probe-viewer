@@ -19,6 +19,11 @@ struct RealtimeLocalizationConfig
 
     // Region level shown on the channels and the slices: Beryl, else Cosmos.
     bool berylRegions = true;
+
+    // Where each localization session (Localize ... Reset) saves its estimates: a folder per session
+    // in this directory (set to "<recording directory>/Probe Localizer" when Localize is clicked);
+    // empty: "<Documents>/Probe Localizer".
+    juce::String outputDirectory;
 };
 
 struct LocalizationConfig

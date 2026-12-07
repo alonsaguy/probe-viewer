@@ -51,7 +51,7 @@ The method is the ephys-only localizer of the [IBL ephys atlas](https://github.c
 
 1. In the plugin editor, click **Bundle...** and choose the unzipped bundle folder (or set the `PROBE_VIEWER_LOCALIZER_BUNDLE` environment variable to it).
 2. Click **Plan...** and choose the planned trajectory file. For a Pinpoint experiment with several probes, pick the probe in the menu that opens (the one whose name matches the displayed stream, e.g. `Probe A` for `ProbeA-AP`, is ticked).
-3. Select the probe's AP or LFP stream as the displayed stream, start acquisition and click **Localize**. The status line shows the snippets as they are collected and localized; **Reset** forgets them (e.g. after moving the probe).
+3. Select the probe's AP or LFP stream as the displayed stream, start acquisition and, once the probe is at its final depth, click **Localize**. Snippets are taken only after the click, so none from the insertion itself are used. The status line shows the snippets as they are collected and localized. If the probe moves afterwards, click **Reset** (which stops and forgets the snippets) and then **Localize** again.
 
 Processing a snippet takes about 12 s on a 16-core laptop (the status line shows the time of each one); snippets are taken back to back whenever the previous one is done, so the estimate updates every 15-20 s. It is about as good after the first snippet as after five minutes. The localization runs below normal priority on at most 8 threads (half the logical processors), so acquisition and the UI keep priority; to change the number of threads, set the environment variable `PROBE_VIEWER_LOCALIZER_THREADS` before starting the GUI (fewer threads: a lighter load and slower updates).
 
@@ -64,6 +64,25 @@ Processing a snippet takes about 12 s on a 16-core laptop (the status line shows
 
 The estimate is closer to the histology than the plan for 76% of the insertions. On held-out test recordings the plugin's C++ features match those of the IBL Python pipeline (correlation ≥ 0.995 for every feature, the same bad channels).
 
+**Reading the estimate**
+
+After each update the status line shows, for example, `fit 0.79 (IBL 0.49-1.22), Beryl accuracy ~33%`. The **Localization** tab shows the same values in more detail.
+
+- **Channel confidence** (the stripe next to each channel in the Channel Browser: red 0, white 0.5, blue 1) is the probability that the channel is in the region shown, at the displayed level (Beryl by default). It depends on how far the channel is from the region's boundaries compared with the localizer's typical error. It is computed from the share of 128 positions around the channel, spread over about 250 µm, that are in the same region. It was calibrated on 72,840 channels of the 195 held-out IBL insertions, and the calibration holds on them (cross-validated): of the channels given about 0.3, 0.5 or 0.7, about that share are in the right region. Only Beryl's highest values, around 0.8, are about 0.05 too high. Its cross-validated AUC is 0.78 for Cosmos regions and 0.71 for Beryl regions; the IBL Python localizer's own confidence model reaches 0.77 and 0.60.
+- **Accuracy** is the mean confidence of the channels with a signal that are estimated inside the brain: the expected share of them in the right region. On a single insertion it is rough: on the held-out insertions it was typically 0.12 (Cosmos) to 0.15 (Beryl) away from the share actually found with histology.
+- **fit** is how far the recorded features are from the atlas model's predictions at the estimated position: the mean squared whitened residual per feature, without the prior on the plan. Lower is better. On the held-out IBL insertions it is 0.49-1.22 (10th-90th percentile; median 0.76), and about the same at their histology positions (median 0.80). It is only weakly related to the error: the third of the insertions with the lowest fit (median 0.52) had a median error of 466 µm, Cosmos accuracy 0.77 and Beryl accuracy 0.43; the third with the highest fit (median 1.06) had 659 µm, 0.68 and 0.27. Read it mainly as a check that the recording looks like the IBL recordings the model was trained on. A fit well above ~1.3 (the 95th percentile) suggests noise, a different referencing or a different preparation, and a less reliable estimate. The **Localization** tab also shows the fit at the plan: if the estimate fits no better than the plan, the recording gives little information about the position.
+- The **score** of earlier versions was the search objective, including the prior on the plan. It is rescaled at every update, so it cannot be compared between updates or recordings. It is still saved, but the fit replaces it.
+
+**Saved estimates**
+
+Every update is saved in a folder per localization session (from **Localize** to **Reset**): `<recording directory>/Probe Localizer/<date>_<time>_<probe>/`, where the recording directory is the one set in the GUI's record controls (it is read when **Localize** is clicked). The **Localization** tab shows the folder. It holds:
+
+- `channels.csv`: the latest estimate, one row per channel from the top of the probe. Columns: channel and electrode index, depth from the tip, whether the channel has a signal, position in IBL coordinates (`x_um`, `y_um`, `z_um`: µm from bregma, x ML with right positive, y AP with anterior positive, z DV with up positive) and in Allen CCF coordinates (`ccf_ap_um`, `ccf_dv_um`, `ccf_ml_um`, as iblatlas `AllenAtlas.xyz2ccf`), the Cosmos and Beryl regions (Allen id, acronym) with their confidences, and the fit of the channel's depth bin.
+- `localization.json`: a summary of the latest estimate: time, probe, streams, plan, bundle, snippets, fit (at the estimate and at the plan, with the held-out range), expected accuracy, the trajectory (top and deepest channels in both coordinate systems, angles, length, the depth-bin centres) and the score.
+- `updates.csv`: one line per update (time, snippets, fit, expected accuracies, score, angles, top and deepest channel). It shows how the estimate settles.
+
+The latest files are rewritten after each update. The last estimate before the probe is removed is the one to compare with histology.
+
 **Limitations**
 
 - Neuropixels 1.0 only, one probe at a time.
@@ -72,7 +91,7 @@ The estimate is closer to the histology than the plan for 76% of the insertions.
 - For the two text formats the channels are placed along the planned track as given, with no Needles-frame correction; for IBL (Needles-convention) coordinates make the plan JSON with `plan_from_trajectory`.
 - Validated on recordings played back from disk; it has not yet been tested during a live experiment.
 
-A self-test checks the C++ localizer against the Python one on the example stored in the bundle: configure with `-DPROBE_VIEWER_BUILD_SELFTEST=ON` and run `probe-viewer-localizer-selftest <bundle folder>`. The same tool checks a plan file: `probe-viewer-localizer-selftest <bundle folder> --plan <file> ["Probe A"]` prints the regions of the planned channels, top of the probe first.
+A self-test checks the C++ localizer against the Python one on the example stored in the bundle, including the fit and the channel confidence: configure with `-DPROBE_VIEWER_BUILD_SELFTEST=ON` and run `probe-viewer-localizer-selftest <bundle folder>`. The same tool checks a plan file: `probe-viewer-localizer-selftest <bundle folder> --plan <file> ["Probe A"]` prints the regions of the planned channels, top of the probe first.
 
 ## Building from source
 
