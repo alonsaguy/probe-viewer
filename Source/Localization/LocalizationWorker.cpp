@@ -234,6 +234,17 @@ LocalizationResult LocalizationWorker::runRealtime (LocalizationInput& input, co
         result.status = error;
         return result;
     }
+    // Another probe (its stream, or its plan) starts a new localization: its features must not be
+    // pooled with the previous probe's snippets.
+    if (input.ap.streamKey != sessionStreamKey || planFile != sessionPlanFile || planProbe != sessionPlanProbe)
+    {
+        if (realtime->snippetCount() > 0)
+            realtime->reset();
+        sessionDirectory = juce::File();
+        sessionStreamKey = input.ap.streamKey;
+        sessionPlanFile = planFile;
+        sessionPlanProbe = planProbe;
+    }
     const auto electrodes = input.ap.electrodeIndices;
     progress.store (0.1f);
     std::string err;

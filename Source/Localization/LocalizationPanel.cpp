@@ -28,7 +28,8 @@ LocalizationPanel::LocalizationPanel (ProbeViewerNode& n) : node (n)
     status.setJustificationType (juce::Justification::topLeft);
     localize.setTooltip ("Localize the probe continuously from now on (click once the probe is at its final depth): "
                          "a 5 s AP + LF snippet whenever the last one is done");
-    reset.setTooltip ("Forget the snippets and the result (e.g. after moving the probe); the next Localize starts a new session folder");
+    reset.setTooltip ("Forget the snippets and the result (e.g. after moving the probe); the next Localize starts a new session folder. "
+                      "Another stream or plan (another probe) starts a new localization without Reset");
     status.setTooltip ("fit: how far the recorded features are from the atlas model's predictions at the estimated position "
                        "(mean squared whitened residual per feature, no plan prior; lower is better), with its 10-90% range "
                        "on held-out IBL insertions. accuracy: expected share of the channels in the right region (the mean "

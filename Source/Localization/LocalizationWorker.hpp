@@ -50,5 +50,8 @@ private:
     std::vector<Realtime::V3> plan;
     // Folder of the current localization session (LocalizationExport), made at its first update.
     juce::File sessionDirectory;
+    // Stream and plan of the current session: a snippet from another stream or with another plan
+    // (another probe) starts a new session, without the previous probe's snippets.
+    juce::String sessionStreamKey, sessionPlanFile, sessionPlanProbe;
 };
 }
